@@ -5,6 +5,7 @@ import type {
   ConversationMessage,
   StorefrontProduct,
   TenantBrandingRead,
+  ZelloStoreAdapter,
 } from "../types";
 import { buildProductRow } from "./product-card";
 import { buildStyles } from "./styles";
@@ -17,6 +18,12 @@ import { buildStyles } from "./styles";
 const MAX_DISPLAYED_PRODUCTS = 5;
 
 const DEFAULT_PRIMARY_COLOR = "#B6602A";
+
+declare global {
+  interface Window {
+    zelloStoreAdapter?: ZelloStoreAdapter;
+  }
+}
 
 const LAUNCHER_ICON = `
   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -206,6 +213,20 @@ export class ZelloWidgetElement extends HTMLElement {
   // --- Bootstrap: session + conversation history / auto-greeting ---
 
   private async bootstrap(): Promise<void> {
+    const store = window.zelloStoreAdapter;
+    if (store) {
+      this.conversationId = "native-store";
+      this.messages = [{
+        id: uid(),
+        role: "assistant",
+        content: "Assalam-o-alaikum! Main Zello AI hoon. Budget, category ya product ka naam batayein — main isi store ke live catalog se madad karunga.",
+        createdAt: new Date().toISOString(),
+      }];
+      this.renderMessages();
+      this.onBootstrapped();
+      window.dispatchEvent(new CustomEvent("zello:agent-ready", { detail: { tenantSlug: this.config.tenantSlug, source: "native-store" } }));
+      return;
+    }
     try {
       await this.apiClient.ensureSession();
 
@@ -280,6 +301,11 @@ export class ZelloWidgetElement extends HTMLElement {
     this.renderTypingIndicator(true);
 
     try {
+      const store = window.zelloStoreAdapter;
+      if (store) {
+        await this.handleNativeStoreMessage(content, optimisticId, store);
+        return;
+      }
       const exchange = await this.apiClient.postMessage(
         this.conversationId,
         content,
@@ -317,6 +343,81 @@ export class ZelloWidgetElement extends HTMLElement {
       this.renderTypingIndicator(false);
       this.renderMessages();
     }
+  }
+
+  private async handleNativeStoreMessage(
+    content: string,
+    optimisticId: string,
+    store: ZelloStoreAdapter,
+  ): Promise<void> {
+    const catalog = store.getCatalog().filter((product) => product.status === "active");
+    const normalized = content.toLocaleLowerCase();
+    const priorProducts = [...this.messages].reverse().find((message) => message.products?.length)?.products ?? [];
+    const namedProduct = catalog.find((product) => normalized.includes(product.title.toLocaleLowerCase()));
+    const contextualProduct = namedProduct ?? priorProducts[0];
+    const isCartRequest = /(add|cart|bag|basket|شاپنگ|کارٹ)/i.test(normalized);
+    let reply = "Main isi store ke products mein madad kar sakta hoon. Category, budget ya product ka naam batayein.";
+    let products: StorefrontProduct[] = [];
+    let action: ChatBubble["action"];
+
+    if (isCartRequest) {
+      if (!contextualProduct) {
+        reply = "Kaunsa product cart mein add karna hai? Product ka naam batayein.";
+      } else if (contextualProduct.stockQty <= 0) {
+        reply = `${contextualProduct.title} abhi out of stock hai, is liye cart mein add nahi hua.`;
+      } else {
+        try {
+          const result = await store.addToCart({ productId: contextualProduct.id, quantity: 1 });
+          action = { type: "ADD_TO_CART", payload: { productId: contextualProduct.id, quantity: 1, title: contextualProduct.title } };
+          reply = `${contextualProduct.title} native store cart mein add ho gaya. Shopping bag mein ab ${result.count} item hai.`;
+          window.dispatchEvent(new CustomEvent("zello:cart-changed", { detail: { count: result.count, productId: contextualProduct.id, source: "native-store" } }));
+        } catch (error) {
+          reply = `${contextualProduct.title} cart mein add nahi ho saka. Please dobara try karein.`;
+          console.error("[zello-widget] native cart operation failed", error);
+        }
+      }
+    } else {
+      const budgetMatch = normalized.match(/(?:under|andar|tak|below|budget|کے اندر|تک)[^0-9]*([0-9][0-9,]*)|([0-9][0-9,]*)[^a-z]*(?:under|andar|tak|کے اندر|تک)/i);
+      const budget = Number((budgetMatch?.[1] ?? budgetMatch?.[2] ?? "").replace(/,/g, "")) || null;
+      const categoryTerms: Record<string, string[]> = {
+        "T-Shirts": ["t-shirt", "tshirt", "tee", "shirt chahi", "شرٹ", "ٹی شرٹ"],
+        Sneakers: ["sneaker", "shoe", "shoes", "جوت"],
+        Shirts: ["oxford", "formal shirt"],
+        Pants: ["pant", "trouser", "cargo", "پینٹ"],
+        Jackets: ["jacket", "bomber", "جیکٹ"],
+      };
+      const wantedCategory = Object.entries(categoryTerms).find(([, terms]) => terms.some((term) => normalized.includes(term)))?.[0];
+      products = catalog.filter((product) =>
+        (!wantedCategory || product.category === wantedCategory) &&
+        (!budget || Number(product.price) <= budget) &&
+        product.stockQty > 0,
+      );
+      if (namedProduct) products = [namedProduct];
+      const isComparison = /(compare|comparison|farq|behtar|موازنہ|فرق)/i.test(normalized);
+      if (isComparison && priorProducts.length > 1) products = priorProducts;
+      products = products.slice(0, MAX_DISPLAYED_PRODUCTS);
+
+      if (products.length === 0) {
+        reply = "Is request ke mutabiq koi in-stock product nahi mila. Budget ya category change karke dekhein.";
+      } else if (isComparison && products.length > 1) {
+        reply = products.map((product) => `${product.title} — ${product.currency} ${Number(product.price).toLocaleString("en-US")} (${product.category ?? "Product"})`).join("; ") + ". Price aur category ke hisaab se pehla option best match hai.";
+      } else {
+        const top = products[0];
+        reply = `Aap ke liye best match: ${top.title} — ${top.currency} ${Number(top.price).toLocaleString("en-US")}. Ye in stock hai. Kya isko cart mein add kar doon?`;
+      }
+    }
+
+    const customerIndex = this.messages.findIndex((message) => message.id === optimisticId);
+    if (customerIndex >= 0) this.messages[customerIndex].pending = false;
+    const bubble: ChatBubble = {
+      id: uid(), role: "assistant", content: reply, createdAt: new Date().toISOString(), products, action,
+    };
+    this.messages.push(bubble);
+    this.lastAssistantIntent = {
+      detected_language: /[\u0600-\u06FF]/.test(content) ? "ur" : "roman_urdu",
+      matched_product_ids: products.map((product) => product.id),
+      source: "native_store_catalog",
+    };
   }
 
   private setSendingState(sending: boolean): void {
@@ -447,12 +548,11 @@ export class ZelloWidgetElement extends HTMLElement {
   private buildQuickChips(): HTMLDivElement {
     const chips = document.createElement("div");
     chips.className = "zello-suggestions zello-quick-chips";
-    for (const [label, prompt] of [
-      ["👟 Sneakers", "Mujhe sneakers dikhayein"],
-      ["👕 T-Shirts", "Mujhe t-shirts dikhayein"],
-      ["Hoodies", "Mujhe hoodies dikhayein"],
-      ["Jeans", "Mujhe jeans dikhayein"],
-    ]) {
+    const categories = [...new Set((window.zelloStoreAdapter?.getCatalog() ?? []).map((product) => product.category).filter(Boolean))];
+    const prompts = categories.length > 0
+      ? categories.slice(0, 4).map((category) => [String(category), `Mujhe ${category} dikhayein`])
+      : [["👟 Sneakers", "Mujhe sneakers dikhayein"], ["👕 T-Shirts", "Mujhe t-shirts dikhayein"]];
+    for (const [label, prompt] of prompts) {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "zello-action";

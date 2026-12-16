@@ -80,11 +80,25 @@ export interface TenantBrandingRead {
 export interface StorefrontProduct {
   id: string;
   title: string;
+  category?: string;
   price: number | string;
   currency: string;
   images: string[];
   stockQty: number;
   status: string;
+  variants?: Array<{ id: string; name: string; value: string; stockQty: number }>;
+}
+
+export interface NativeCartResult {
+  count: number;
+  total: number;
+}
+
+export interface ZelloStoreAdapter {
+  getCatalog(): StorefrontProduct[];
+  addToCart(input: { productId: string; quantity: number; variantId?: string }):
+    | NativeCartResult
+    | Promise<NativeCartResult>;
 }
 
 /** Widget-local chat bubble shape — a superset that also represents
