@@ -55,6 +55,8 @@ Postgres row-level security backed by a database role
 
 ## Quick start
 
+For local chat with Qwen3 4B, see [Ollama on Windows](docs/ollama-windows.md).
+
 ```bash
 cp .env.example .env
 cp services/api/.env.example services/api/.env

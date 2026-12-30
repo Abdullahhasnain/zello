@@ -1,12 +1,12 @@
-# --- Builder: resolve dependencies with Poetry, export a locked wheel set ---
+# --- Builder: install the API runtime requirements ---
 FROM python:3.12-slim AS builder
 
-RUN pip install --no-cache-dir poetry==1.8.3
+ENV PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10
 WORKDIR /app
 
-COPY services/api/pyproject.toml services/api/poetry.lock* ./
-RUN poetry config virtualenvs.create false \
-    && poetry install --only main --no-root --no-interaction --no-ansi
+COPY services/api/requirements.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip pip install pip==25.2
+RUN --mount=type=cache,target=/root/.cache/pip pip install --resume-retries 20 -r requirements.txt
 
 # --- Runtime: slim image, non-root user ---
 FROM python:3.12-slim AS runtime

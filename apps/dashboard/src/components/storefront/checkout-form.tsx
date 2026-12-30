@@ -56,6 +56,15 @@ export function CheckoutForm({ slug }: { slug: string }) {
   }
 
   useEffect(() => {
+    const onField = (event: Event) => {
+      const detail = (event as CustomEvent<{ field: keyof CheckoutDetails; value: string }>).detail;
+      if (detail?.field && typeof detail.value === "string") updateDetail(detail.field, detail.value);
+    };
+    window.addEventListener("zello:checkout-field", onField);
+    return () => window.removeEventListener("zello:checkout-field", onField);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     const refresh = () => { void getCart(slug).then((next) => {
       if (active) setCart(next);
@@ -87,6 +96,12 @@ export function CheckoutForm({ slug }: { slug: string }) {
       setIsPlacing(false);
     }
   }
+
+  useEffect(() => {
+    const onConfirm = () => { void placeOrder(); };
+    window.addEventListener("zello:checkout-confirm", onConfirm);
+    return () => window.removeEventListener("zello:checkout-confirm", onConfirm);
+  });
 
   if (cart === undefined) {
     return <Skeleton className="h-64 w-full max-w-lg rounded-card" />;

@@ -38,7 +38,7 @@ def _build_provider(settings: Settings) -> ChatProvider | None:
     if settings.AI_PROVIDER == "ollama":
         return OllamaChatProvider(
             base_url=settings.OLLAMA_BASE_URL,
-            model=settings.OLLAMA_CHAT_MODEL,
+            model=settings.OLLAMA_MODEL,
             timeout_seconds=settings.AI_REQUEST_TIMEOUT_SECONDS,
             think=settings.OLLAMA_THINK,
         )

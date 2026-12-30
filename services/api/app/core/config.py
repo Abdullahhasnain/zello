@@ -1,6 +1,7 @@
 from functools import lru_cache
 
 from pydantic import PostgresDsn, RedisDsn
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -91,7 +92,9 @@ class Settings(BaseSettings):
     # own budget on top of the general API rate limit.
     AI_RATE_LIMIT_PER_MINUTE: int = 15
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_CHAT_MODEL: str = "qwen3:8b"
+    OLLAMA_MODEL: str = Field(
+        "qwen3:4b", validation_alias=AliasChoices("OLLAMA_MODEL", "OLLAMA_CHAT_MODEL")
+    )
     # Ollama can keep its reasoning/private chain out of the customer reply.
     OLLAMA_THINK: bool = False
 

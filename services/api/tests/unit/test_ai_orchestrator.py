@@ -6,6 +6,7 @@ no network access and no API key."""
 from decimal import Decimal
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from app.domain.entities.conversation import ConversationMessage, MessageRole
@@ -13,6 +14,45 @@ from app.domain.entities.product import Product, ProductStatus
 from app.modules.ai.orchestrator import AIOrchestrator, _parse_plan
 from app.modules.ai.prompts import build_system_prompt, format_product_context
 from app.modules.ai.provider import ChatMessage, ChatProvider
+from app.modules.ai.dependencies import _build_provider
+from app.core.config import Settings
+
+
+@pytest.mark.parametrize("language, expected", [
+    ("english", "In stock: 10"), ("roman_urdu", "Stock mein 10"), ("urdu", "دستیاب تعداد: 10"),
+])
+async def test_ollama_catalog_selection(monkeypatch, language, expected):
+    async def post(client, url, *, json):
+        assert url == "http://localhost:11434/api/chat"
+        assert json["model"] == "qwen3:4b" and json["think"] is False and not json["stream"]
+        assert json["messages"][-1]["content"] == "Stock?"
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"message": {"content": '{"index":2}'}})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    settings = Settings(_env_file=None, AI_PROVIDER="ollama", OLLAMA_MODEL="qwen3:4b",
+                        OLLAMA_BASE_URL="http://localhost:11434")
+    reply = await _orchestrator(_build_provider(settings)).generate_reply(
+        store_name="Test", persona=None, language=language, query="Stock?", products=[_product()], history=[])
+    assert reply.ai_generated and expected in reply.text and "Kurta" in reply.text
+
+
+@pytest.mark.parametrize("failure", [404, "timeout", "offline", "fabrication", "empty"])
+async def test_ollama_failure_keeps_catalog_and_never_confirms_cart(monkeypatch, failure):
+    async def post(client, url, *, json):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("private")
+        if failure == "offline":
+            raise httpx.ConnectError("private")
+        return httpx.Response(404 if failure == 404 else 200, request=httpx.Request("POST", url),
+                              json={"message": {"content": "" if failure == "empty" else
+                                                "Added fake shoes for $999 to cart. private"}})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    ai = _orchestrator(_build_provider(Settings(AI_PROVIDER="ollama")))
+    reply = await ai.generate_reply(store_name="Test", persona=None, language="english",
+                                    query="Stock?", products=[_product()], history=[])
+    assert not reply.ai_generated and "Kurta" in reply.text and "try again" in reply.text
+    assert not any(word in reply.text for word in ("private", "cart", "999", "shoes"))
 
 
 class FakeChatProvider(ChatProvider):

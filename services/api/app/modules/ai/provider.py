@@ -11,6 +11,7 @@ deterministic cart actions never become vendor-specific.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+import json
 
 import httpx
 from openai import AsyncOpenAI
@@ -93,6 +94,10 @@ class GeminiChatProvider(ChatProvider):
         return (response.text or "").strip()
 
 
+class OllamaError(RuntimeError):
+    """Safe failure code. Never forward upstream response bodies."""
+
+
 class OllamaChatProvider(ChatProvider):
     """Local Ollama adapter.
 
@@ -110,7 +115,10 @@ class OllamaChatProvider(ChatProvider):
         self._timeout_seconds = timeout_seconds
         self._think = think
 
-    async def complete(self, messages: list[ChatMessage], *, max_tokens: int, temperature: float) -> str:
+    async def complete(
+        self, messages: list[ChatMessage], *, max_tokens: int, temperature: float,
+        choice_count: int | None = None,
+    ) -> str:
         payload = {
             "model": self._model,
             "messages": [{"role": message.role, "content": message.content} for message in messages],
@@ -118,14 +126,34 @@ class OllamaChatProvider(ChatProvider):
             "think": self._think,
             "options": {"temperature": temperature, "num_predict": max_tokens},
         }
+        if choice_count is not None:
+            payload["format"] = {
+                "type": "object",
+                "properties": {"index": {"type": "integer", "minimum": 0, "maximum": choice_count - 1}},
+                "required": ["index"],
+            }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            async with httpx.AsyncClient(timeout=self._timeout_seconds, trust_env=False) as client:
                 response = await client.post(f"{self._base_url}/api/chat", json=payload)
+                if response.status_code == 404:
+                    raise OllamaError("model_missing")
                 response.raise_for_status()
                 data = response.json()
-        except (httpx.HTTPError, ValueError, TypeError) as exc:
-            raise RuntimeError("Ollama is unavailable or returned an invalid response") from exc
+        except httpx.TimeoutException as exc:
+            raise OllamaError("timeout") from exc
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError) as exc:
+            raise OllamaError("unavailable") from exc
 
         message = data.get("message") if isinstance(data, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
-        return content.strip() if isinstance(content, str) else ""
+        if not isinstance(content, str) or not content.strip():
+            raise OllamaError("invalid_response")
+        if choice_count is not None:
+            try:
+                index = json.loads(content)["index"]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise OllamaError("invalid_selection") from exc
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < choice_count:
+                raise OllamaError("invalid_selection")
+            return str(index)
+        return content.strip()

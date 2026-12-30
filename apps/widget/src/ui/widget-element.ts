@@ -8,6 +8,9 @@ import type {
   ZelloStoreAdapter,
 } from "../types";
 import { buildProductRow } from "./product-card";
+import { storefrontNavigationTarget } from "../core/storefront-navigation";
+import { parseCartEditCommand } from "../core/cart-edit-command";
+import { parseCheckoutCommand } from "../core/checkout-command";
 import { buildStyles } from "./styles";
 
 // How many of a turn's matched products actually get fetched and shown —
@@ -60,6 +63,7 @@ export class ZelloWidgetElement extends HTMLElement {
   protected isOpen = false;
   private isExpanded = false;
   private isSending = false;
+  private checkoutReviewRequested = false;
   // A visual affordance only. The backend action remains the source of truth
   // and clears this state on any non-successful or completed response.
   private pendingCartProductId: string | null = null;
@@ -281,6 +285,63 @@ export class ZelloWidgetElement extends HTMLElement {
   protected async handleSend(): Promise<void> {
     this.lastAssistantIntent = null;
     const content = this.inputEl.value.trim();
+    const checkoutCommand = this.config.storefrontPath &&
+      window.location.pathname.endsWith("/checkout") && parseCheckoutCommand(content);
+    if (checkoutCommand && !this.isSending) {
+      this.inputEl.value = "";
+      this.messages.push({ id: uid(), role: "customer", content, createdAt: new Date().toISOString() });
+      let reply = "Review your delivery details on the checkout page before placing the order.";
+      if (checkoutCommand.kind === "field") {
+        this.checkoutReviewRequested = false;
+        window.dispatchEvent(new CustomEvent("zello:checkout-field", { detail: checkoutCommand }));
+        reply = `Updated ${checkoutCommand.field}. Please check it on the form.`;
+      } else if (checkoutCommand.kind === "confirm") {
+        if (this.checkoutReviewRequested) {
+          this.checkoutReviewRequested = false;
+          window.dispatchEvent(new Event("zello:checkout-confirm"));
+          reply = "Checking your cart and delivery details. The order page will show the result.";
+        } else {
+          reply = "Please review your cart and delivery details, then say place order first.";
+        }
+      } else {
+        this.checkoutReviewRequested = true;
+        reply = "Review the items, total, phone and address on this page. Say confirm order to submit it.";
+      }
+      this.messages.push({ id: uid(), role: "assistant", content: reply, createdAt: new Date().toISOString() });
+      this.lastAssistantIntent = { source: "checkout_assistance" };
+      this.apiClient.setCachedMessages(this.messages);
+      this.renderMessages();
+      return;
+    }
+    const navigation = this.config.storefrontPath && storefrontNavigationTarget(content);
+    if (navigation) {
+      this.inputEl.value = "";
+      window.location.assign(navigation === "home"
+        ? this.config.storefrontPath!
+        : `${this.config.storefrontPath}/${navigation}`);
+      return;
+    }
+    const cartEdit = this.config.storefrontPath && parseCartEditCommand(content);
+    if (cartEdit && !window.zelloStoreAdapter && !this.isSending && this.conversationId) {
+      this.isSending = true;
+      this.setSendingState(true);
+      this.inputEl.value = "";
+      this.messages.push({ id: uid(), role: "customer", content, createdAt: new Date().toISOString() });
+      try {
+        const reply = await this.apiClient.editCartItem(cartEdit);
+        this.messages.push({ id: uid(), role: "assistant", content: reply, createdAt: new Date().toISOString() });
+        this.lastAssistantIntent = { source: "confirmed_cart_edit" };
+      } catch {
+        this.messages.push({ id: uid(), role: "assistant", content: "I couldn't update your cart. Please try again.", createdAt: new Date().toISOString() });
+        this.lastAssistantIntent = { source: "cart_edit_failed" };
+      } finally {
+        this.apiClient.setCachedMessages(this.messages);
+        this.isSending = false;
+        this.setSendingState(false);
+        this.renderMessages();
+      }
+      return;
+    }
     if (!content || this.isSending || !this.conversationId) {
       return;
     }

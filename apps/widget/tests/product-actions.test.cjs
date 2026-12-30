@@ -12,7 +12,7 @@ function fixture() {
     addEventListener(k,v) { this.events[k]=v; }
   })};
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/product-card.ts'), 'utf8');
-  const code = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+  const code = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
   const scope = {exports:{}, document};
   vm.runInNewContext(code, scope);
   return scope.exports.buildProductRow;
@@ -21,7 +21,7 @@ const product = {id:'real-id',title:'DEMO shoes size 42',price:2490,currency:'PK
 
 test('add action uses real selected product and only fires on click', () => {
   const calls=[];
-  const row=fixture()([product], p=>calls.push(p.id));
+  const row=fixture()([product], {onAdd:p=>calls.push(p.id)});
   assert.equal(calls.length,0);
   const card=row.children[0];
   assert.equal(card.children.find(c=>c.className==='zello-product-price').textContent,'PKR 2,490');
@@ -32,7 +32,7 @@ test('add action uses real selected product and only fires on click', () => {
 });
 
 test('out-of-stock card cannot be added', () => {
-  const row=fixture()([{...product,stockQty:0,status:'out_of_stock'}],()=>assert.fail());
+  const row=fixture()([{...product,stockQty:0,status:'out_of_stock'}],{onAdd:()=>assert.fail()});
   assert.equal(row.children[0].children.find(c=>c.tag==='button').disabled,true);
 });
 

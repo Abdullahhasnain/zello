@@ -131,6 +131,30 @@ export class ApiClient {
     return result;
   }
 
+  async editCartItem(command: { kind: "remove" | "set_quantity"; productName: string; quantity?: number }): Promise<string> {
+    const cartId = window.localStorage.getItem(`zello.storefront.cart.${this.tenantSlug}`);
+    if (!cartId) return "Your cart is empty.";
+    const cart = await this.request<{ items: Array<{ id: string; productTitle: string; quantity: number }> }>(
+      `/orders/carts/${cartId}`,
+    );
+    const name = command.productName.toLocaleLowerCase();
+    const matches = cart.items.filter((item) => item.productTitle.toLocaleLowerCase() === name);
+    if (matches.length !== 1) return "Please say the exact product name shown in your cart.";
+    const item = matches[0];
+    const updated = await this.request<{ items: Array<{ quantity: number }> }>(
+      `/orders/carts/${cartId}/items/${item.id}`,
+      command.kind === "remove" ? { method: "DELETE" } : {
+        method: "PATCH", body: JSON.stringify({ quantity: command.quantity }),
+      },
+    );
+    window.dispatchEvent(new CustomEvent("zello:cart-changed", {
+      detail: { count: updated.items.reduce((count, row) => count + row.quantity, 0), slug: this.tenantSlug },
+    }));
+    return command.kind === "remove"
+      ? `${item.productTitle} was removed from your cart.`
+      : `${item.productTitle} quantity is now ${command.quantity}.`;
+  }
+
   private async readMessageStream(
     conversationId: string,
     body: string,

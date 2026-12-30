@@ -1,0 +1,6 @@
+# Opt in on Docker Desktop. The API runs in a container, Ollama on Windows.
+services:
+  api:
+    environment:
+      AI_PROVIDER: ollama
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
