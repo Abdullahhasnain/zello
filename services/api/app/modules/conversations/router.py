@@ -549,6 +549,17 @@ async def post_message(
     # Literal customer attributes are authoritative.  Planner slots enrich
     # them but may not overwrite an explicitly stated colour, size or type.
     explicit_preferences = extract_explicit_preferences(payload.content)
+    if named_product:
+        # An explicit new catalog title supersedes preferences inferred from
+        # an earlier product. Keep cart/session context, but do not let an old
+        # colour or budget hide the named item's verified price and stock.
+        context = {
+            **context,
+            **{
+                key: None
+                for key in ("category", "color", "size", "style", "occasion", "budget", "brand")
+            },
+        }
     merged_context: dict = {
         **context,
         **(plan.slots if plan else {}),
