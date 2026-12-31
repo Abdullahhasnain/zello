@@ -117,6 +117,10 @@ class Settings(BaseSettings):
     VOICE_TTS_VOICE: str = "marin"
     VOICE_REQUEST_TIMEOUT_SECONDS: float = 30.0
     VOICE_MAX_AUDIO_BYTES: int = 5_000_000
+    # Optional private local speech service. Leave unset on Vercel until a
+    # dedicated always-on model host exists; never point browsers at it.
+    LOCAL_VOICE_BASE_URL: str | None = None
+    LOCAL_VOICE_TOKEN: str | None = None
 
     # --- Conversation engine ---
     CONVERSATION_SESSION_TTL_MINUTES: int = 30

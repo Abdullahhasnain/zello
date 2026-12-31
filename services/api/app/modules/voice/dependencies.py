@@ -5,7 +5,9 @@ from fastapi import Depends
 from app.core.config import Settings, get_settings
 from app.modules.voice.provider import (
     EdgeTTSVoiceProvider,
+    FallbackVoiceProvider,
     GeminiVoiceProvider,
+    LocalVoiceProvider,
     OpenAIVoiceProvider,
     VoiceProvider,
 )
@@ -44,6 +46,27 @@ def get_voice_service(settings: Annotated[Settings, Depends(get_settings)]) -> V
             api_key=settings.GEMINI_API_KEY,
             model=settings.VOICE_GEMINI_STT_MODEL,
             timeout_seconds=settings.VOICE_REQUEST_TIMEOUT_SECONDS,
+        )
+
+    if settings.LOCAL_VOICE_BASE_URL:
+        if not settings.LOCAL_VOICE_TOKEN:
+            raise VoiceUnavailableError("LOCAL_VOICE_TOKEN is required for the private voice service.")
+        local_provider = LocalVoiceProvider(
+            settings.LOCAL_VOICE_BASE_URL,
+            settings.LOCAL_VOICE_TOKEN,
+            settings.VOICE_REQUEST_TIMEOUT_SECONDS,
+        )
+        stt_provider = (
+            FallbackVoiceProvider(local_provider, transcription_provider)
+            if transcription_provider else local_provider
+        )
+        # Kokoro's published voice set has English but no Urdu voice. Keep
+        # the multilingual Edge voice for Urdu and Roman Urdu customers.
+        return VoiceService(
+            stt_provider,
+            tts_provider=edge_provider,
+            tts_by_language={"english": FallbackVoiceProvider(local_provider, edge_provider)},
+            max_audio_bytes=settings.VOICE_MAX_AUDIO_BYTES,
         )
 
     if settings.VOICE_TTS_PROVIDER.lower() == "edge":

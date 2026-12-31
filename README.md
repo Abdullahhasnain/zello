@@ -2,17 +2,15 @@
 
 Pakistan's first AI voice sales agent — an embeddable conversational
 commerce widget for e-commerce stores, plus the store-owner dashboard and
-internal ops console behind it. This repo is **Module 1: Project
-Foundation** — monorepo scaffolding, database schema, and backend
-architecture. No AI/voice features and no built-out frontend pages yet; see
-[`docs/development.md`](docs/development.md#adding-a-new-backend-module)
-for what a next module adds on top of this.
+internal ops console behind it. The customer storefront, shopping widget,
+voice flow, and AI provider integrations live in this monorepo.
 
 ## Start here
 
 - **New to the repo?** [`docs/development.md`](docs/development.md) — setup, running the stack, tests, adding a module.
 - **What's the product?** [`docs/architecture/`](docs/architecture/) has the full business synthesis, SRS, and system architecture this codebase implements.
 - **What env vars do I need?** [`docs/environment-variables.md`](docs/environment-variables.md).
+- **Local free speech models?** [`docs/local-voice-stack.md`](docs/local-voice-stack.md) covers Faster Whisper, Qwen3 4B, Kokoro, and Silero VAD.
 
 ## Repository layout
 
@@ -23,7 +21,8 @@ zello-ai/
 │   ├── admin/         Next.js — internal ops console (partner approval, feature flags, moderation)
 │   └── widget/        Vite — embeddable customer widget (two build targets: text-only / voice-capable)
 ├── services/
-│   └── api/           FastAPI — the backend (see below)
+│   ├── api/           FastAPI — the backend (see below)
+│   └── local_voice/   Optional private Faster Whisper/Kokoro model service
 ├── packages/
 │   ├── ui/             shared React components (empty scaffold — fills in with the UI modules)
 │   ├── config/         shared TS/ESLint config

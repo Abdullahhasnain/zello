@@ -33,9 +33,11 @@ class VoiceService:
         *,
         max_audio_bytes: int,
         tts_provider: VoiceProvider | None = None,
+        tts_by_language: dict[str, VoiceProvider] | None = None,
     ) -> None:
         self._provider = provider
         self._tts_provider = tts_provider or provider
+        self._tts_by_language = tts_by_language or {}
         self._max_audio_bytes = max_audio_bytes
 
     async def transcribe(self, audio: bytes, content_type: str) -> str:
@@ -55,18 +57,20 @@ class VoiceService:
 
     async def synthesize(self, text: str, language: str, voice: str | None = None) -> bytes:
         cleaned, instructions = self._prepare_speech(text, language)
+        provider = self._tts_by_language.get(language, self._tts_provider)
         if voice is None:
-            return await self._tts_provider.synthesize(cleaned, instructions=instructions)
-        return await self._tts_provider.synthesize(cleaned, instructions=instructions, voice=voice)
+            return await provider.synthesize(cleaned, instructions=instructions)
+        return await provider.synthesize(cleaned, instructions=instructions, voice=voice)
 
     async def stream_synthesize(
         self, text: str, language: str, voice: str | None = None
     ) -> AsyncIterator[bytes]:
         cleaned, instructions = self._prepare_speech(text, language)
+        provider = self._tts_by_language.get(language, self._tts_provider)
         if voice is None:
-            stream = self._tts_provider.stream_synthesize(cleaned, instructions=instructions)
+            stream = provider.stream_synthesize(cleaned, instructions=instructions)
         else:
-            stream = self._tts_provider.stream_synthesize(cleaned, instructions=instructions, voice=voice)
+            stream = provider.stream_synthesize(cleaned, instructions=instructions, voice=voice)
         async for chunk in stream:
             yield chunk
 

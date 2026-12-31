@@ -1,0 +1,26 @@
+# Optional private model service. Use with docker-compose.yml and
+# docker-compose.ollama.yml; no local model endpoint is published publicly.
+services:
+  local_voice:
+    build:
+      context: .
+      dockerfile: services/local_voice/Dockerfile
+    environment:
+      VOICE_SERVICE_TOKEN: ${LOCAL_VOICE_TOKEN:?Set LOCAL_VOICE_TOKEN in root .env}
+      LOCAL_VOICE_MODEL_DIR: /models
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      HF_HUB_DISABLE_XET: "1"
+      LOCAL_VOICE_PRELOAD: "true"
+    volumes:
+      - ./services/local_voice/models:/models
+    restart: unless-stopped
+
+  api:
+    environment:
+      LOCAL_VOICE_BASE_URL: http://local_voice:8002
+      LOCAL_VOICE_TOKEN: ${LOCAL_VOICE_TOKEN:?Set LOCAL_VOICE_TOKEN in root .env}
+    depends_on:
+      local_voice:
+        condition: service_started

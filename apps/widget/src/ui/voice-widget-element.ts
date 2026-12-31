@@ -156,6 +156,7 @@ export class ZelloVoiceWidgetElement extends ZelloWidgetElement {
     super(config);
     this.tenantSlug = config.tenantSlug;
     this.position = config.position;
+    this.serverRecorder.setVadMode(config.vadMode);
     this.autoOpen = config.autoOpen === true;
     this.lastReplyLanguage = config.language;
     // Free deployments can explicitly skip unavailable server STT/TTS.

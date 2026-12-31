@@ -19,6 +19,7 @@ export interface WidgetConfig {
   language: "roman_urdu" | "urdu" | "english";
   position: "bottom-right" | "bottom-left";
   voiceMode?: "auto" | "browser";
+  vadMode?: "rms" | "silero";
   autoOpen?: boolean;
   mountTarget?: string;
   storefrontPath?: string;
@@ -83,6 +84,7 @@ export function loadWidgetConfig(): WidgetConfig {
     language: resolveInitialLanguage(script?.dataset.language),
     position: position === "bottom-left" ? "bottom-left" : "bottom-right",
     voiceMode: script?.dataset.voiceMode === "browser" ? "browser" : "auto",
+    vadMode: script?.dataset.vadMode === "silero" ? "silero" : "rms",
     autoOpen: script?.dataset.autoOpen === "true",
     mountTarget: script?.dataset.mountTarget,
     storefrontPath: script?.dataset.storefrontPath?.startsWith("/store/") ? script.dataset.storefrontPath : undefined,

@@ -28,6 +28,74 @@ class VoiceProvider(ABC):
         yield await self.synthesize(text, instructions=instructions, voice=voice)
 
 
+class LocalVoiceProvider(VoiceProvider):
+    """Calls the private Faster Whisper/Kokoro service, never from the browser."""
+
+    def __init__(self, base_url: str, token: str, timeout_seconds: float) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._token = token
+        self._timeout = timeout_seconds
+
+    def _headers(self) -> dict[str, str]:
+        return {"x-voice-service-token": self._token}
+
+    async def transcribe(self, audio: bytes, *, filename: str, content_type: str) -> str:
+        del filename
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(
+                    f"{self._base_url}/transcribe", content=audio,
+                    headers={**self._headers(), "content-type": content_type},
+                )
+                response.raise_for_status()
+                text = response.json().get("text")
+        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            raise VoiceProviderError("Local speech recognition is unavailable.") from exc
+        if not isinstance(text, str) or not text.strip():
+            raise VoiceProviderError("No speech could be transcribed from the audio.")
+        return text.strip()
+
+    async def synthesize(
+        self, text: str, *, instructions: str, voice: str | None = None
+    ) -> bytes:
+        del instructions, voice
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(
+                    f"{self._base_url}/synthesize", json={"text": text, "language": "english"},
+                    headers=self._headers(),
+                )
+                response.raise_for_status()
+                audio = response.content
+        except httpx.HTTPError as exc:
+            raise VoiceProviderError("Local speech synthesis is unavailable.") from exc
+        if not audio:
+            raise VoiceProviderError("Local speech synthesis returned empty audio.")
+        return audio
+
+
+class FallbackVoiceProvider(VoiceProvider):
+    """Keep an already-working voice path when local model service is down."""
+
+    def __init__(self, primary: VoiceProvider, fallback: VoiceProvider) -> None:
+        self._primary = primary
+        self._fallback = fallback
+
+    async def transcribe(self, audio: bytes, *, filename: str, content_type: str) -> str:
+        try:
+            return await self._primary.transcribe(audio, filename=filename, content_type=content_type)
+        except VoiceProviderError:
+            return await self._fallback.transcribe(audio, filename=filename, content_type=content_type)
+
+    async def synthesize(
+        self, text: str, *, instructions: str, voice: str | None = None
+    ) -> bytes:
+        try:
+            return await self._primary.synthesize(text, instructions=instructions, voice=voice)
+        except VoiceProviderError:
+            return await self._fallback.synthesize(text, instructions=instructions, voice=voice)
+
+
 class OpenAIVoiceProvider(VoiceProvider):
     def __init__(
         self,

@@ -51,6 +51,7 @@ export default async function StorefrontLayout({
         data-mount-target="zello-agent-stage"
         data-storefront-path={`/store/${slug}`}
         data-voice-mode={process.env.ZELLO_VOICE_MODE === "browser" ? "browser" : "auto"}
+        data-vad-mode={process.env.ZELLO_VAD_MODE === "silero" ? "silero" : "rms"}
         async
       />
     </div>

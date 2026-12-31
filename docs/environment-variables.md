@@ -12,6 +12,7 @@ local-host and in-network addressing (documented inline in that file).
 |---|---|---|---|
 | `POSTGRES_SUPERUSER` | No | `zello_superuser` | Postgres superuser created by the `postgres` container; owns all tables (see [database-schema.md](./architecture/database-schema.md)). |
 | `POSTGRES_SUPERUSER_PASSWORD` | No (dev) / **Yes** (shared envs) | `zello_superuser` | As above. Never use the default outside a throwaway local stack. |
+| `LOCAL_VOICE_TOKEN` | **Yes** when using the local voice overlay | — | Shared private token for the API and model service. |
 
 ## Backend (`services/api/.env.example`)
 
@@ -41,6 +42,7 @@ local-host and in-network addressing (documented inline in that file).
 | `VOICE_TTS_VOICE` | No | `marin` | OpenAI built-in voice used for generated replies. |
 | `VOICE_REQUEST_TIMEOUT_SECONDS` | No | `30` | Timeout for each upstream audio request. |
 | `VOICE_MAX_AUDIO_BYTES` | No | `5000000` | Maximum encoded size of one recorded customer turn. |
+| `LOCAL_VOICE_BASE_URL` / `LOCAL_VOICE_TOKEN` | No | unset | Private Faster Whisper/Kokoro service connection; set by the local Compose overlay. |
 | `CONVERSATION_SESSION_TTL_MINUTES` | No | `30` | How long a conversation can sit idle before `ConversationService.is_expired` considers it abandoned. |
 | `CORS_ALLOWED_ORIGINS` | No | `["http://localhost:3000","http://localhost:3001"]` | JSON array; add each deployed dashboard/admin origin in production. |
 | `RATE_LIMIT_PER_MINUTE` | No | `120` | Per-tenant-or-IP fixed-window limit. |
@@ -59,6 +61,7 @@ local-host and in-network addressing (documented inline in that file).
 | `NEXT_PUBLIC_API_BASE_URL` | **Yes** | Backend base URL the dashboard calls. |
 | `INTERNAL_SERVICE_TOKEN` | **Yes** | Must match the backend's value — see above. |
 | `NEXT_PUBLIC_APP_URL` | No | This app's own origin, for links/redirects. |
+| `ZELLO_VAD_MODE` | No | `rms` | Set `silero` to opt into browser Silero voice boundary detection. |
 
 ## Admin panel (`apps/admin/.env.example`)
 

@@ -16,3 +16,5 @@ coverage
 **/*.pyc
 services/api/.venv
 services/api/.venv*
+services/local_voice/.venv
+services/local_voice/models

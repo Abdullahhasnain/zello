@@ -13,6 +13,12 @@ export interface ServerRecorderCallbacks {
 const MAX_RECORDING_MS = 20_000;
 const SILENCE_AFTER_SPEECH_MS = 1_100;
 const SPEECH_THRESHOLD = 0.025;
+const SILERO_MODULE_URL = "https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/+esm";
+
+interface SileroVAD {
+  start(): void;
+  pause(): void;
+}
 
 function preferredMimeType(): string {
   for (const type of [
@@ -32,8 +38,16 @@ export class ServerVoiceRecorder {
   private animationFrame: number | null = null;
   private timeout: ReturnType<typeof setTimeout> | null = null;
   private aborted = false;
+  private sileroVad: SileroVAD | null = null;
 
-  constructor(private readonly serverSpeaker?: InterruptibleServerSpeaker) {}
+  constructor(
+    private readonly serverSpeaker?: InterruptibleServerSpeaker,
+    private vadMode: "rms" | "silero" = "rms",
+  ) {}
+
+  setVadMode(mode: "rms" | "silero" = "rms"): void {
+    this.vadMode = mode;
+  }
 
   static isSupported(): boolean {
     return (
@@ -98,6 +112,7 @@ export class ServerVoiceRecorder {
 
       recorder.start(250);
       this.startVoiceActivityDetection(stream);
+      if (this.vadMode === "silero") void this.startSileroVAD(stream);
       this.timeout = setTimeout(() => this.stop(), MAX_RECORDING_MS);
     } catch (error) {
       this.cleanup();
@@ -172,7 +187,40 @@ export class ServerVoiceRecorder {
     this.animationFrame = requestAnimationFrame(detect);
   }
 
+  private async startSileroVAD(stream: MediaStream): Promise<void> {
+    try {
+      const module = (await import(/* @vite-ignore */ SILERO_MODULE_URL)) as {
+        MicVAD: { "new": (options: Record<string, unknown>) => Promise<SileroVAD> };
+      };
+      const vad = await module.MicVAD.new({
+        model: "v6",
+        getStream: async () => stream,
+        pauseStream: async () => undefined,
+        onSpeechStart: () => this.serverSpeaker?.stopAudio(),
+        onSpeechEnd: () => this.stop(),
+        redemptionMs: 700,
+        preSpeechPadMs: 250,
+      });
+      if (!this.isActive() || this.stream !== stream) {
+        vad.pause();
+        return;
+      }
+      vad.start();
+      this.sileroVad = vad;
+      // RMS keeps the first turn responsive while the Silero model loads.
+      // Once ready, only Silero makes speech boundary decisions.
+      if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = null;
+      void this.audioContext?.close();
+      this.audioContext = null;
+    } catch {
+      // CDN, WASM or microphone setup failure leaves the RMS path intact.
+    }
+  }
+
   private cleanup(): void {
+    this.sileroVad?.pause();
+    this.sileroVad = null;
     if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
     if (this.timeout !== null) clearTimeout(this.timeout);
     this.stream?.getTracks().forEach((track) => track.stop());
