@@ -10,7 +10,7 @@ module docstring for why that boundary is where it is.
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from app.domain.entities.product import Product
+from app.domain.entities.product import Product, ProductStatus
 
 _NO_RESULTS = {
     "english": "Sorry, I couldn't find anything matching '{query}'. Could you describe it differently?",
@@ -127,6 +127,17 @@ def compose_search_reply(language: str, query: str, products: list[Product]) -> 
         for p in products
     ]
     return "\n".join([header, *lines])
+
+
+def compose_named_product_reply(language: str, product: Product) -> str:
+    """Answer an exact catalog-title question from verified price and stock."""
+    summary = f"{product.title} — {format_price(product.price, product.currency)}."
+    stock = max(0, product.stock_qty) if product.status == ProductStatus.ACTIVE else 0
+    if language == "urdu":
+        return summary + (f" دستیاب تعداد: {stock}۔" if stock else " فی الحال اسٹاک میں نہیں ہے۔")
+    if language == "roman_urdu":
+        return summary + (f" Stock mein {stock} hain." if stock else " Filhaal out of stock hai.")
+    return summary + (f" {stock} in stock." if stock else " Currently out of stock.")
 
 
 def compose_comparison_reply(language: str, products: list[Product]) -> str:

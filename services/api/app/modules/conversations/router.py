@@ -36,6 +36,7 @@ from app.modules.conversations.product_matching import (
 from app.modules.conversations.reply_composer import (
     compose_cart_confirmation,
     compose_greeting,
+    compose_named_product_reply,
     extract_cart_quantity,
     is_cart_request,
 )
@@ -502,6 +503,9 @@ async def post_message(
     clarifications_so_far = int(context.get("clarification_count", 0) or 0)
     comparison_requested = is_comparison_intent(payload.content)
     cart_requested = is_cart_request(payload.content)
+    named_product = None if comparison_requested else await _resolve_named_catalog_product(
+        catalog_service, conversation.tenant_id, payload.content
+    )
     references_recent_products = _references_recent_products(payload.content) and bool(
         context.get("last_matched_product_ids") or payload.current_product_id
     )
@@ -527,7 +531,7 @@ async def post_message(
     # Cart mutations are deterministic and already protected by the explicit
     # intent gate plus recent grounded product IDs. Skipping an unnecessary
     # LLM planning round-trip keeps this path comfortably below one second.
-    plan = None if cart_requested else await ai_orchestrator.plan_turn(
+    plan = None if cart_requested or named_product else await ai_orchestrator.plan_turn(
         store_name=tenant.name,
         language=turn_language,
         known_preferences=format_known_preferences(context),
@@ -566,9 +570,6 @@ async def post_message(
     cart_action: ConversationActionRead | dict | None = None
     is_cart = cart_requested
     if is_cart:
-        named_product = await _resolve_named_catalog_product(
-            catalog_service, conversation.tenant_id, payload.content
-        )
         selected = named_product or _select_cart_product(
             recent_products,
             payload.content,
@@ -691,8 +692,8 @@ async def post_message(
         # message — the latter is also the path when the planner is
         # unavailable, i.e. exactly the pre-planner always-search behaviour.
         search_query = (plan.search_query if plan else None) or payload.content
-        found = []
-        if references_recent_products:
+        found = [named_product] if named_product else []
+        if references_recent_products and not named_product:
             found = await _load_recent_products(
                 catalog_service,
                 conversation.tenant_id,
@@ -782,19 +783,23 @@ async def post_message(
 
         matched_product_ids = [str(p.id) for p in matched_products]
 
-        reply = await ai_orchestrator.generate_reply(
-            store_name=tenant.name,
-            persona=tenant.branding.get("greeting_persona"),
-            language=turn_language,
-            query=payload.content,
-            products=matched_products,
-            history=history,
-            known_preferences=format_known_preferences(merged_context),
-            exact_match=exact_match,
-            comparison=comparison_requested and len(matched_products) == 2,
-        )
-        reply_text = reply.text
-        ai_generated = reply.ai_generated
+        if named_product and exact_match and named_product in matched_products:
+            reply_text = compose_named_product_reply(turn_language, named_product)
+            ai_generated = False
+        else:
+            reply = await ai_orchestrator.generate_reply(
+                store_name=tenant.name,
+                persona=tenant.branding.get("greeting_persona"),
+                language=turn_language,
+                query=payload.content,
+                products=matched_products,
+                history=history,
+                known_preferences=format_known_preferences(merged_context),
+                exact_match=exact_match,
+                comparison=comparison_requested and len(matched_products) == 2,
+            )
+            reply_text = reply.text
+            ai_generated = reply.ai_generated
         # We showed products (or honestly reported none) — the clarifying
         # phase is complete; reset so a later, unrelated vague request can
         # earn fresh clarifying questions.
