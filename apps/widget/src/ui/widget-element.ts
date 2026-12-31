@@ -269,6 +269,9 @@ export class ZelloWidgetElement extends HTMLElement {
    * content (the actual, branding-aware greeting text) exists to show. */
   protected onBootstrapped(): void {}
 
+  /** Voice widget speaks completed replies; text widget keeps this silent. */
+  protected onAssistantReply(_content: string): void {}
+
   private applyBranding(branding: TenantBrandingRead): void {
     if (branding.primaryColor) {
       this.styleEl.textContent = buildStyles(branding.primaryColor);
@@ -311,6 +314,7 @@ export class ZelloWidgetElement extends HTMLElement {
       this.lastAssistantIntent = { source: "checkout_assistance" };
       this.apiClient.setCachedMessages(this.messages);
       this.renderMessages();
+      this.onAssistantReply(reply);
       return;
     }
     const navigation = this.config.storefrontPath && storefrontNavigationTarget(content);
@@ -339,6 +343,7 @@ export class ZelloWidgetElement extends HTMLElement {
         this.isSending = false;
         this.setSendingState(false);
         this.renderMessages();
+        this.onAssistantReply(this.messages[this.messages.length - 1]?.content ?? "");
       }
       return;
     }
@@ -360,11 +365,13 @@ export class ZelloWidgetElement extends HTMLElement {
     });
     this.renderMessages();
     this.renderTypingIndicator(true);
+    let replyToSpeak: string | null = null;
 
     try {
       const store = window.zelloStoreAdapter;
       if (store) {
         await this.handleNativeStoreMessage(content, optimisticId, store);
+        replyToSpeak = this.messages[this.messages.length - 1]?.content ?? null;
         return;
       }
       const exchange = await this.apiClient.postMessage(
@@ -386,6 +393,7 @@ export class ZelloWidgetElement extends HTMLElement {
       }
       this.pendingCartProductId = null;
       this.messages.push(assistantBubble);
+      replyToSpeak = assistantBubble.content;
       this.lastAssistantIntent = exchange.assistantMessage.intent ?? {};
       this.apiClient.setCachedMessages(this.messages);
       // Fired after the finally-block's render below so the text reply
@@ -403,6 +411,7 @@ export class ZelloWidgetElement extends HTMLElement {
       this.setSendingState(false);
       this.renderTypingIndicator(false);
       this.renderMessages();
+      if (replyToSpeak) this.onAssistantReply(replyToSpeak);
     }
   }
 

@@ -36,3 +36,12 @@ test('gesture does not restart greeting after panel is closed or already greeted
       startVoiceGreeting: () => assert.fail('must not restart'), ...override});
   }
 });
+
+test('typed replies speak, while voice turns wait for their own playback', () => {
+  const calls = [];
+  const widget = { voiceTurnInFlight: false, speakReply: (text, listen) => calls.push([text, listen]) };
+  proto.onAssistantReply.call(widget, 'DEMO White Shirt — PKR 1,800.');
+  widget.voiceTurnInFlight = true;
+  proto.onAssistantReply.call(widget, 'second reply');
+  assert.deepEqual(calls, [['DEMO White Shirt — PKR 1,800.', false]]);
+});

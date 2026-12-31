@@ -112,6 +112,7 @@ export class ZelloVoiceWidgetElement extends ZelloWidgetElement {
   private serverSpeechUnavailable = false;
   private activeSpeaker: "server" | "browser" | null = null;
   private speechRequestId = 0;
+  private voiceTurnInFlight = false;
   private readonly tenantSlug: string;
   private readonly position: WidgetConfig["position"];
 
@@ -695,8 +696,12 @@ export class ZelloVoiceWidgetElement extends ZelloWidgetElement {
     this.inputEl.value = transcript;
 
     const TIMED_OUT = Symbol("timed-out");
+    this.voiceTurnInFlight = true;
+    const send = this.handleSend().then(() => "sent" as const).finally(() => {
+      this.voiceTurnInFlight = false;
+    });
     const outcome = await Promise.race([
-      this.handleSend().then(() => "sent" as const),
+      send,
       new Promise<typeof TIMED_OUT>((resolve) => {
         setTimeout(() => resolve(TIMED_OUT), AI_RESPONSE_TIMEOUT_MS);
       }),
@@ -729,17 +734,23 @@ export class ZelloVoiceWidgetElement extends ZelloWidgetElement {
     this.lastReplyLanguage = detectedLanguage;
 
     const lastMessage = this.messages[this.messages.length - 1];
-    this.speakReply(lastMessage?.content ?? "");
+    this.speakReply(lastMessage?.content ?? "", true);
   }
 
   // --- Speaking the reply ---
 
-  private speakReply(text: string): void {
+  protected onAssistantReply(text: string): void {
+    if (!this.voiceTurnInFlight) this.speakReply(text, false);
+  }
+
+  private speakReply(text: string, autoListen: boolean): void {
+    if (!text) return;
+    this.stopSpeech();
     if (this.voicePrefs.muted || !this.voicePrefs.voiceEnabled) {
       // The text reply and any product cards are already visible (rendered
       // by the inherited handleSend()) — muted only skips the audio.
       this.setVoiceState("idle");
-      this.maybeAutoListen();
+      if (autoListen) this.maybeAutoListen();
       return;
     }
 
@@ -748,7 +759,7 @@ export class ZelloVoiceWidgetElement extends ZelloWidgetElement {
       onEnd: () => {
         if (this.voiceState === "speaking") {
           this.setVoiceState("idle");
-          this.maybeAutoListen();
+          if (autoListen) this.maybeAutoListen();
         }
       },
       onError: (code, message) =>
