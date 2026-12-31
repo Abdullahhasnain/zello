@@ -11,7 +11,7 @@ const scope = { exports: {}, require: () => ({ ZelloWidgetElement: class {} }) }
 vm.runInNewContext(code, scope);
 const proto = scope.exports.ZelloVoiceWidgetElement.prototype;
 
-test('auto-open entry tries greeting without opening microphone', () => {
+test('auto-open entry waits for a tap before greeting or microphone', () => {
   const calls = [];
   const widget = { hasMountTarget: () => false, autoOpen: true, messages: [{role: 'assistant', content: 'Salam'}],
     voicePrefs: {voiceEnabled: true, muted: false},
@@ -19,7 +19,7 @@ test('auto-open entry tries greeting without opening microphone', () => {
     startVoiceGreeting: (listen) => calls.push(['greet', listen]) };
   proto.onBootstrapped.call(widget);
   assert.equal(widget.greetingText, 'Salam');
-  assert.deepEqual(calls, ['fallback-button', ['greet', false]]);
+  assert.deepEqual(calls, ['fallback-button']);
 });
 
 test('automatic greeting respects saved mute and voice off', () => {
